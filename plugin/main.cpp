@@ -267,6 +267,8 @@ static void damageAllMonitors() {
     }
 }
 
+#include "gestures.hpp"
+
 APICALL EXPORT std::string PLUGIN_API_VERSION() {
     return HYPRLAND_API_VERSION;
 }
@@ -382,10 +384,13 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     g_hookDragMove = hookSymbol("_ZN6Layout13Supplementary20CDragStateController9mouseMoveERKN9Hyprutils4Math8Vector2DE", (void*)&hkDragMove);
 
+    Gestures::init();
+
     return {"hypr-canvas-plugin", "Canvas zoom rendering and hit-testing plugin for hypr-canvas", "hypr-canvas", "1.0.0"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
+    Gestures::exit();
     if (g_hookWindowAt) {
         g_hookWindowAt->unhook();
         g_hookWindowAt = nullptr;

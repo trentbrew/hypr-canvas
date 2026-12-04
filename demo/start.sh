@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Runs inside the nested session: load the plugin, start the daemon, open three windows spread past the screen.
+# Runs inside the nested session: load the plugin, turn on gestures, open three windows spread past the screen.
 hyprctl plugin load "$CANVAS_ROOT/plugin/hypr-canvas.so"
-XDG_CONFIG_HOME=$CANVAS_ROOT/demo/cfg "$CANVAS_ROOT/target/release/hypr-canvas" daemon &
+hyprctl dispatch "function() hl.plugin.canvas.gestures(true) end"
 i=0
 for pos in "80 80" "900 260" "200 800"; do
   i=$((i + 1)); kitty --class "demo$i" &
