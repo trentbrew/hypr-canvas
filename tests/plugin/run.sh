@@ -33,7 +33,7 @@ hl.window_rule({ name = "nomax", match = { class = ".*" }, suppress_event = "max
 EOF
 
 before=$(ls "$RT/hypr" 2>/dev/null; ls "$RT" | grep '^wayland-[0-9]*$')
-AQ_BACKENDS=headless Hyprland -c "$TMP/h.lua" --i-am-really-stupid >"$TMP/hl.log" 2>&1 &
+HYPRLAND_NO_SD_VARS=1 HYPRLAND_NO_SD_NOTIFY=1 Hyprland -c "$TMP/h.lua" --i-am-really-stupid >"$TMP/hl.log" 2>&1 &
 HPID=$!
 cleanup() { pkill -f "kitty --class t[ABC]" 2>/dev/null; kill $HPID 2>/dev/null; wait $HPID 2>/dev/null; rm -rf "$TMP"; }
 trap cleanup EXIT
@@ -49,6 +49,7 @@ done
 hc() { HYPRLAND_INSTANCE_SIGNATURE=$SIG hyprctl "$@"; }
 lua() { hc dispatch "$1" >/dev/null; }
 
+hc output create headless HT-1; sleep 1; hc output remove WAYLAND-1; sleep 1; hc monitors | grep -E "^Monitor|@" | head -4
 hc plugin load "$SO" >/dev/null
 size() { hc monitors -j | python3 -c 'import json,sys;m=json.load(sys.stdin)[0];print(m["width"],m["height"])'; }
 # the nested output follows its host window, which animates open
@@ -90,7 +91,7 @@ CX=$((W / 2)); CY=$((H / 2))
 BW=300; BH=200
 
 spawn() { # name color
-    WAYLAND_DISPLAY=$ND kitty --config NONE --class "$1" -o background="$2" -o background_opacity=${OPACITY:-1} -o confirm_os_window_close=0 sleep 600 >/dev/null 2>&1 &
+    WAYLAND_DISPLAY=$ND kitty --config NONE --class "$1" -o background="$2" -o background_opacity=${OPACITY:-1} -o confirm_os_window_close=0 -o cursor_blink_interval=0 sleep 600 >/dev/null 2>&1 &
     for _ in $(seq 40); do
         addr=$(hc clients -j | python3 -c "import json,sys;print(next((c['address'] for c in json.load(sys.stdin) if c['class']=='$1'),''))")
         [ -n "$addr" ] && { echo "$addr"; return; }

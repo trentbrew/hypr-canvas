@@ -1,4 +1,5 @@
 #include <hyprland/src/plugins/PluginAPI.hpp>
+#include "hook.hpp"
 #include <hyprland/src/version.h>
 #include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/render/Context.hpp>
@@ -106,16 +107,16 @@ static void setZoom(const PHLWORKSPACE& ws, float factor, const Vector2D& center
 }
 
 static CHyprSignalListener g_renderStageListener;
-static CFunctionHook* g_hookWindowAt = nullptr;
-static CFunctionHook* g_hookWindowSurfaceAt = nullptr;
-static CFunctionHook* g_hookSurfaceBox = nullptr;
-static CFunctionHook* g_hookSurfaceOpaque = nullptr;
-static CFunctionHook* g_hookDrawSurface = nullptr;
-static CFunctionHook* g_hookVisible = nullptr;
-static CFunctionHook* g_hookDamageWindow = nullptr;
-static CFunctionHook* g_hookDragMove = nullptr;
-static CFunctionHook* g_hookDamageSurface = nullptr;
-static CFunctionHook* g_hookRenderMonitor = nullptr;
+static CanvasHook* g_hookWindowAt = nullptr;
+static CanvasHook* g_hookWindowSurfaceAt = nullptr;
+static CanvasHook* g_hookSurfaceBox = nullptr;
+static CanvasHook* g_hookSurfaceOpaque = nullptr;
+static CanvasHook* g_hookDrawSurface = nullptr;
+static CanvasHook* g_hookVisible = nullptr;
+static CanvasHook* g_hookDamageWindow = nullptr;
+static CanvasHook* g_hookDragMove = nullptr;
+static CanvasHook* g_hookDamageSurface = nullptr;
+static CanvasHook* g_hookRenderMonitor = nullptr;
 
 using FWindowAt = PHLWINDOW (*)(void* thisptr, const Vector2D& pos, uint16_t properties, PHLWINDOW ignoreWindow);
 using FWindowSurfaceAt = SP<CWLSurfaceResource> (*)(void* thisptr, const Vector2D& pos, PHLWINDOW window, Vector2D& surfaceLocal);
@@ -249,9 +250,9 @@ static void hkDragMove(void* thisptr, const Vector2D& mousePos) {
     orig(thisptr, mousePos);
 }
 
-static CFunctionHook* hookSymbol(const char* symbol, void* hook) {
+static CanvasHook* hookSymbol(const char* symbol, void* hook) {
     void* fn = dlsym(RTLD_DEFAULT, symbol);
-    auto  h  = fn ? HyprlandAPI::createFunctionHook(PHANDLE, fn, hook) : nullptr;
+    auto  h  = fn ? createHook(PHANDLE, fn, hook) : nullptr;
     if (h)
         h->hook();
     return h;
@@ -333,13 +334,13 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     void* fnWindowSurfaceAt = dlsym(RTLD_DEFAULT, "_ZNK7Desktop14CViewHitTester15windowSurfaceAtERKN9Hyprutils4Math8Vector2DENS1_6Memory14CSharedPointerINS_4View7CWindowEEERS3_");
 
     if (fnWindowAt) {
-        g_hookWindowAt = HyprlandAPI::createFunctionHook(PHANDLE, fnWindowAt, (void*)&hkWindowAt);
+        g_hookWindowAt = createHook(PHANDLE, fnWindowAt, (void*)&hkWindowAt);
         if (g_hookWindowAt)
             g_hookWindowAt->hook();
     }
 
     if (fnWindowSurfaceAt) {
-        g_hookWindowSurfaceAt = HyprlandAPI::createFunctionHook(PHANDLE, fnWindowSurfaceAt, (void*)&hkWindowSurfaceAt);
+        g_hookWindowSurfaceAt = createHook(PHANDLE, fnWindowSurfaceAt, (void*)&hkWindowSurfaceAt);
         if (g_hookWindowSurfaceAt)
             g_hookWindowSurfaceAt->hook();
     }
@@ -348,13 +349,13 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     void* fnOpaque = dlsym(RTLD_DEFAULT, "_ZN19CSurfacePassElement12opaqueRegionERN6Render14CRenderContextE");
 
     if (fnBox) {
-        g_hookSurfaceBox = HyprlandAPI::createFunctionHook(PHANDLE, fnBox, (void*)&hkSurfaceBox);
+        g_hookSurfaceBox = createHook(PHANDLE, fnBox, (void*)&hkSurfaceBox);
         if (g_hookSurfaceBox)
             g_hookSurfaceBox->hook();
     }
 
     if (fnOpaque) {
-        g_hookSurfaceOpaque = HyprlandAPI::createFunctionHook(PHANDLE, fnOpaque, (void*)&hkSurfaceOpaque);
+        g_hookSurfaceOpaque = createHook(PHANDLE, fnOpaque, (void*)&hkSurfaceOpaque);
         if (g_hookSurfaceOpaque)
             g_hookSurfaceOpaque->hook();
     }
@@ -363,13 +364,13 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     void* fnVisible = dlsym(RTLD_DEFAULT, "_ZN7Desktop4View19CWindowPresentation16visibleOnMonitorEN9Hyprutils6Memory14CSharedPointerIN7Monitor8CMonitorEEE");
 
     if (fnDraw) {
-        g_hookDrawSurface = HyprlandAPI::createFunctionHook(PHANDLE, fnDraw, (void*)&hkDrawSurface);
+        g_hookDrawSurface = createHook(PHANDLE, fnDraw, (void*)&hkDrawSurface);
         if (g_hookDrawSurface)
             g_hookDrawSurface->hook();
     }
 
     if (fnVisible) {
-        g_hookVisible = HyprlandAPI::createFunctionHook(PHANDLE, fnVisible, (void*)&hkVisibleOnMonitor);
+        g_hookVisible = createHook(PHANDLE, fnVisible, (void*)&hkVisibleOnMonitor);
         if (g_hookVisible)
             g_hookVisible->hook();
     }
