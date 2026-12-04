@@ -35,7 +35,8 @@ namespace Gestures {
 
     static PHLWORKSPACE workspace() {
         auto mon = Desktop::focusState()->monitor();
-        auto ws  = mon ? mon->m_activeWorkspace : nullptr;
+        // A special workspace (dialog, scratchpad) is open on top: leave all input to it.
+        auto ws = mon && !mon->m_activeSpecialWorkspace ? mon->m_activeWorkspace : nullptr;
         return ws && !Fullscreen::controller()->hasFullscreen(ws) ? ws : nullptr;
     }
 

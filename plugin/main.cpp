@@ -106,6 +106,15 @@ static void setZoom(const PHLWORKSPACE& ws, float factor, const Vector2D& center
         g_zooms.push_back({ws, 1.0f, factor, center, now});
 }
 
+// z->center is global logical; rendering works relative to the monitor, and in its pixels.
+static Vector2D onMonitor(const SView& z, const PHLMONITOR& m) {
+    return m ? z.center - m->m_position : z.center;
+}
+
+static double scaleOf(const PHLMONITOR& m) {
+    return m ? m->m_scale : 1.0;
+}
+
 static CHyprSignalListener g_renderStageListener;
 static CanvasHook* g_hookWindowAt = nullptr;
 static CanvasHook* g_hookWindowSurfaceAt = nullptr;
@@ -124,12 +133,17 @@ using FWindowSurfaceAt = SP<CWLSurfaceResource> (*)(void* thisptr, const Vector2
 static PHLWINDOW hkWindowAt(void* thisptr, const Vector2D& pos, uint16_t properties, PHLWINDOW ignoreWindow) {
     auto orig = (FWindowAt)g_hookWindowAt->m_original;
     if (auto z = focusedZoom()) {
+        // Dialogs on a special workspace are drawn unscaled above the canvas.
+        auto raw = orig(thisptr, pos, properties, ignoreWindow);
+        if (raw && raw->isFloating() && !zoomOf(raw))
+            return raw;
         Vector2D invPos = z->center + (pos - z->center) / z->factor;
         auto w = orig(thisptr, invPos, properties, ignoreWindow);
+        if (w && w->isFloating() && !zoomOf(w))
+            w = orig(thisptr, invPos, properties, w);
         if (w && w->isFloating())
             return w;
         // A floating window is drawn scaled, so its unscaled box is a ghost hit area, not where it is.
-        auto raw = orig(thisptr, pos, properties, ignoreWindow);
         return raw && raw->isFloating() ? nullptr : raw;
     }
     return orig(thisptr, pos, properties, ignoreWindow);
@@ -151,8 +165,9 @@ using FSurfaceOpaque = CRegion (*)(CSurfacePassElement* thisptr, Render::CRender
 static std::optional<CBox> hkSurfaceBox(CSurfacePassElement* thisptr, Render::CRenderContext& ctx) {
     auto box = ((FSurfaceBox)g_hookSurfaceBox->m_original)(thisptr, ctx);
     if (auto z = box ? zoomOf(thisptr->m_data.pWindow) : std::nullopt) {
-        box->x = z->center.x + (box->x - z->center.x) * z->factor;
-        box->y = z->center.y + (box->y - z->center.y) * z->factor;
+        const Vector2D c = onMonitor(*z, ctx.m_data.pMonitor.lock());
+        box->x = c.x + (box->x - c.x) * z->factor;
+        box->y = c.y + (box->y - c.y) * z->factor;
         box->w *= z->factor;
         box->h *= z->factor;
     }
@@ -176,7 +191,9 @@ static void hkDrawSurface(void* thisptr, Render::CRenderContext& ctx, WP<CSurfac
         return orig(thisptr, ctx, element, damage);
 
     const CRegion saved = ctx.m_data.damage;
-    ctx.m_data.damage.translate(-z->center).scale(1.0f / z->factor).translate(z->center);
+    const auto     mon = ctx.m_data.pMonitor.lock();
+    const Vector2D c   = onMonitor(*z, mon) * scaleOf(mon);
+    ctx.m_data.damage.translate(-c).scale(1.0f / z->factor).translate(c);
     orig(thisptr, ctx, element, damage);
     ctx.m_data.damage = saved;
 }
@@ -319,8 +336,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             Render::SRenderModifData modif;
             modif.modifs.emplace_back(Render::SRenderModifData::RMOD_TYPE_SCALE, z->factor);
             modif.modifs.emplace_back(Render::SRenderModifData::RMOD_TYPE_TRANSLATE,
-                                     Vector2D((1.0f - z->factor) * z->center.x,
-                                              (1.0f - z->factor) * z->center.y));
+                                     onMonitor(*z, ctx.m_data.pMonitor.lock()) * scaleOf(ctx.m_data.pMonitor.lock()) * (1.0 - z->factor));
             hints.renderModif = modif;
             ctx.m_pass.add(makeUnique<CRendererHintsPassElement>(hints));
         } else if (e.stage == RENDER_POST_WINDOW) {
