@@ -11,16 +11,21 @@ hl.config({
 hl.window_rule({ name = "float", match = { class = ".*" }, float = true })
 hl.window_rule({ name = "nomax", match = { class = ".*" }, suppress_event = "maximize fullscreen" })
 hl.on("hyprland.start", function() hl.exec_cmd("bash " .. root .. "/demo/start.sh") end)
-for _, d in ipairs({ "left", "right", "up", "down" }) do
-  hl.bind("ALT + " .. d, canvas("pan " .. d), { repeating = true })
-  hl.bind("ALT + SHIFT + " .. d, canvas("look " .. d))
+-- CTRL works everywhere; ALT (Option) too. SUPER (Command) only for keys the host desktop leaves alone.
+for _, mod in ipairs({ "CTRL", "ALT" }) do
+  for _, d in ipairs({ "left", "right", "up", "down" }) do
+    hl.bind(mod .. " + " .. d, canvas("pan " .. d), { repeating = true })
+    hl.bind(mod .. " + SHIFT + " .. d, canvas("look " .. d))
+  end
+  hl.bind(mod .. " + mouse_up", canvas("zoom in"))
+  hl.bind(mod .. " + mouse_down", canvas("zoom out"))
+  hl.bind(mod .. " + Return", hl.dsp.exec_cmd("kitty"))
+  hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
+  hl.bind(mod .. " + SHIFT + mouse:272", canvas("drag-start pan"), { non_consuming = true })
+  hl.bind(mod .. " + SHIFT + mouse:272", canvas("drag-end"), { release = true, non_consuming = true })
 end
-hl.bind("ALT + mouse_up", canvas("zoom in"))
-hl.bind("ALT + mouse_down", canvas("zoom out"))
-hl.bind("ALT + equal", canvas("zoom in"))
-hl.bind("ALT + minus", canvas("zoom out"))
-hl.bind("ALT + 0", canvas("zoom reset"))
-hl.bind("ALT + Return", hl.dsp.exec_cmd("kitty"))
-hl.bind("ALT + mouse:272", hl.dsp.window.drag(), { mouse = true })
-hl.bind("ALT + SHIFT + mouse:272", canvas("drag-start pan"), { non_consuming = true })
-hl.bind("ALT + SHIFT + mouse:272", canvas("drag-end"), { release = true, non_consuming = true })
+for _, mod in ipairs({ "CTRL", "ALT", "SUPER" }) do
+  hl.bind(mod .. " + equal", canvas("zoom in"))
+  hl.bind(mod .. " + minus", canvas("zoom out"))
+  hl.bind(mod .. " + 0", canvas("zoom reset"))
+end
