@@ -6,6 +6,7 @@
 #include <hyprland/src/managers/SeatManager.hpp>
 #include <hyprland/src/managers/input/InputManager.hpp>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
+#include <hyprland/src/desktop/state/ViewState.hpp>
 #include <linux/input-event-codes.h>
 
 namespace Gestures {
@@ -13,7 +14,9 @@ namespace Gestures {
     enum class Scroll { APP, PAN, ZOOM };
 
     static constexpr double MIN_ZOOM = 0.1, MAX_ZOOM = 3.0;
-    static constexpr auto   SCROLL_GAP = std::chrono::milliseconds(200);
+    static constexpr auto   SCROLL_GAP   = std::chrono::milliseconds(200);
+    static constexpr auto   DOUBLE_CLICK = std::chrono::milliseconds(400);
+    static constexpr double APP_ZOOM     = 0.85; // below this, windows are objects to move; from here up, apps to use
 
     static bool              enabled = false;
     static Vector2D          remainder; // sub-pixel part of the last shift, so slow pans do not stall
@@ -21,6 +24,11 @@ namespace Gestures {
     static Clock::time_point lastScroll;
     static uint32_t          grabButton = 0; // button that is dragging the canvas, 0 when none
     static Vector2D          grabLast;
+    static bool              movingWindow = false; // the grab holds a window (zoomed out) rather than the canvas
+    static PHLWINDOWREF      dragged;
+    static Vector2D          dragRemainder;
+    static PHLWINDOWREF      lastClicked;
+    static Clock::time_point lastClick;
     static double            pinchStart = 1.0;
     static bool              pinching   = false;
     static std::vector<CHyprSignalListener> listeners;
@@ -109,6 +117,30 @@ namespace Gestures {
         return ls && ls->m_layer <= 1; // background and bottom layers
     }
 
+    // A bar, menu or launcher drawn above the windows: never part of the canvas.
+    static bool overPanel() {
+        auto surface = g_pSeatManager->m_state.pointerFocus.lock();
+        auto wls     = surface ? Desktop::View::CWLSurface::fromResource(surface) : nullptr;
+        auto view    = wls ? wls->view() : nullptr;
+        auto ls      = view ? Desktop::View::CLayerSurface::fromView(view) : nullptr;
+        return ls && ls->m_layer >= 2;
+    }
+
+    // The floating window under the pointer, when zoomed out far enough that it is an object rather than an app.
+    static PHLWINDOW objectAt(const PHLWORKSPACE& ws, const Vector2D& pos) {
+        if (factor(ws) >= APP_ZOOM || overPanel())
+            return nullptr;
+        auto w = Desktop::viewState()->hitTest().windowAt(pos, Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING);
+        return w && w->isFloating() && w->m_workspace == ws && w->layoutTarget() ? w : nullptr;
+    }
+
+    static void flyTo(const PHLWORKSPACE& ws, const PHLWINDOW& w) {
+        const CBox b = w->layoutTarget()->position();
+        shift(ws, center() - Vector2D{b.x + b.w / 2.0, b.y + b.h / 2.0}, true);
+        setZoom(ws, 1.0f, center());
+        damageAllMonitors();
+    }
+
     static bool held(uint32_t mask) {
         return ((uint32_t)g_pInputManager->getModsFromAllKBs() & mask) != 0;
     }
@@ -121,7 +153,7 @@ namespace Gestures {
         // One swipe keeps its meaning, even when a window slides under the pointer halfway through.
         const auto now = Clock::now();
         if (now - lastScroll > SCROLL_GAP)
-            scroll = held(CTRL | SUPER) ? Scroll::ZOOM : held(ALT) || overEmpty() ? Scroll::PAN : Scroll::APP;
+            scroll = held(CTRL | SUPER) ? Scroll::ZOOM : held(ALT) || overEmpty() || (factor(ws) < APP_ZOOM && !overPanel()) ? Scroll::PAN : Scroll::APP;
         lastScroll = now;
         if (scroll == Scroll::APP)
             return;
@@ -139,12 +171,35 @@ namespace Gestures {
         if (e.state != WL_POINTER_BUTTON_STATE_PRESSED) {
             if (grabButton && e.button == grabButton) {
                 grabButton     = 0;
+                movingWindow   = false;
+                dragged.reset();
                 info.cancelled = true;
             }
             return;
         }
         if (!enabled || grabButton || !workspace())
             return;
+        const auto pos = g_pInputManager->getMouseCoordsInternal();
+        if (e.button == BTN_LEFT && !held(SHIFT | CTRL | ALT | SUPER)) {
+            if (auto w = objectAt(workspace(), pos)) {
+                const auto now    = Clock::now();
+                const bool twice  = lastClicked.lock() == w && now - lastClick < DOUBLE_CLICK;
+                lastClicked       = twice ? PHLWINDOWREF{} : PHLWINDOWREF{w};
+                lastClick         = now;
+                grabButton        = e.button; // also swallows the release, so the app never sees half a click
+                grabLast          = pos;
+                dragRemainder     = {};
+                info.cancelled    = true;
+                Desktop::focusState()->fullWindowFocus(w, Desktop::FOCUS_REASON_CLICK);
+                Desktop::windowState()->raise(w);
+                movingWindow = true;
+                if (twice)
+                    flyTo(workspace(), w); // and leave the window alone until the button is released
+                else
+                    dragged = w;
+                return;
+            }
+        }
         const bool anywhere = e.button == BTN_MIDDLE || (e.button == BTN_LEFT && held(SHIFT) && held(CTRL));
         if (anywhere || (e.button == BTN_LEFT && overEmpty())) {
             grabButton     = e.button;
@@ -157,8 +212,24 @@ namespace Gestures {
         auto ws = grabButton ? workspace() : nullptr;
         if (!ws)
             return;
-        shift(ws, (pos - grabLast) / factor(ws), false);
-        grabLast = pos;
+        const Vector2D delta = (pos - grabLast) / factor(ws);
+        grabLast             = pos;
+        if (!movingWindow) {
+            shift(ws, delta, false);
+            return;
+        }
+        auto w = dragged.lock();
+        auto t = w && w->layoutTarget() && factor(ws) < APP_ZOOM ? w->layoutTarget() : nullptr;
+        if (!t)
+            return;
+        dragRemainder       = dragRemainder + delta;
+        const Vector2D step = {std::round(dragRemainder.x), std::round(dragRemainder.y)};
+        dragRemainder       = dragRemainder - step;
+        if (step.x == 0 && step.y == 0)
+            return;
+        g_layoutManager->moveTarget(step, t);
+        t->warpPositionSize();
+        damageAllMonitors();
     }
 
     static void init() {
